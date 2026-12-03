@@ -43,7 +43,7 @@ foreign-key and concept-id slots were marked `identifier: true` — which LinkML
 required, rejecting OMOP's nullable-FK and `0`-for-unmapped conventions. That was
 [filed upstream](https://github.com/monarch-initiative/linkml-ohdsi-gis-extension-envar/issues/2)
 and **fixed at the source**. The local patch script is gone, and released linkml-map
-0.5.3 is now sufficient — the unreleased build the earlier work pinned is no longer
+0.6.1 is now sufficient — the unreleased build the earlier work pinned is no longer
 needed.
 
 This round trip is worth noting on its own: building the pipeline surfaced a real
@@ -75,8 +75,8 @@ DeGAUSS Daymet container.
 | Date semantics | `exposure_start_date == exposure_end_date` for point-in-time observations |
 | Headline spot-check | Person 91204, 2022-07-19 → 43.93 °C, matching the source table |
 
-Alongside this, the output was tested against the GAIA catalog path
-(EnVar-Tracker #94): OMOP table structure validated, and the real OHDSI `gaiaDB`
+Alongside this, the output was tested against the GAIA catalog path: OMOP table
+structure validated, and the real OHDSI `gaiaDB`
 container path exercised independently in `examples/heat/omop-gaia/`.
 
 ### An observation the testing surfaced

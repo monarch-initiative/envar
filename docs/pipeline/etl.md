@@ -45,13 +45,13 @@ transformation — they reshape inputs into the flat records linkml-map consumes
 | Requirement | Known-good version | Notes |
 |---|---|---|
 | Python | ≥ 3.11 | |
-| [`linkml-map`](https://pypi.org/project/linkml-map/) | 0.5.3 | Released version is sufficient |
-| [`linkml`](https://pypi.org/project/linkml/) | 1.11.1 | Supplies `linkml-validate` |
-| Target schema | — | [`linkml-ohdsi-gis-extension-envar`](https://github.com/monarch-initiative/linkml-ohdsi-gis-extension-envar), used **unmodified** |
+| [`linkml-map`](https://pypi.org/project/linkml-map/) | 0.6.1 | Released version is sufficient |
+| [`linkml`](https://pypi.org/project/linkml/) | 1.12.1 | Supplies `linkml-validate` |
+| Target schema | commit [`f09915c`](https://github.com/monarch-initiative/linkml-ohdsi-gis-extension-envar/tree/f09915cb8b76a16e977209db0142a67dc5f3c5a5) | [`linkml-ohdsi-gis-extension-envar`](https://github.com/monarch-initiative/linkml-ohdsi-gis-extension-envar), used **unmodified**. The repo has no releases yet, so the run pins a commit |
 
 ```bash
 uv venv .venv
-uv pip install --python .venv/bin/python 'linkml-map==0.5.3' 'linkml==1.11.1'
+uv pip install --python .venv/bin/python 'linkml-map==0.6.1' 'linkml==1.12.1'
 source .venv/bin/activate
 ```
 
@@ -139,8 +139,13 @@ address share one `Location` row, as OMOP expects.
 
 ```bash
 cd examples/heat/omop-gaia/linkml
-TARGET=<path>/linkml_ohdsi_gis_extension_envar.yaml
+mkdir -p inputs
+TARGET=inputs/linkml_ohdsi_gis_extension_envar.yaml
+curl -sfL -o "$TARGET" https://raw.githubusercontent.com/monarch-initiative/linkml-ohdsi-gis-extension-envar/f09915cb8b76a16e977209db0142a67dc5f3c5a5/src/linkml_ohdsi_gis_extension_envar/schema/linkml_ohdsi_gis_extension_envar.yaml
 ```
+
+The target schema is fetched at a pinned commit, so the result below does not depend on
+whatever the schema repo's head is when you run it.
 
 **Step 1 — prepare.** Denormalize the sidecar onto the value rows, and build the
 `Location` table plus the `person_id → location_id` lookup:
@@ -238,7 +243,7 @@ validates. In a real deployment, surrogate-key assignment belongs to the loader.
 
 **Sidecar shape is not yet the micro-schema.** The pipeline consumes the heat scenario's
 `CONTRACT.md` sidecar shape, not the formal
-[`EnvironmentalExposureRecord`](https://github.com/matentzn/linkml-microschemas-envar)
+[`EnvironmentalExposureRecord`](https://github.com/monarch-initiative/linkml-microschemas-envar)
 micro-schema (D4.1). Reconciling the two is pending, and until it lands only three
 sidecar fields reach OMOP — the spatial, temporal, and exposure-model blocks that carry
 most of EnVar's value are not yet represented in the OMOP output.
@@ -259,16 +264,16 @@ rather than a rewrite.
 
 ### Upstream tool constraints
 
-Three linkml-map behaviours the trans-spec or the run instructions work around:
+One linkml-map behaviour the run instructions work around:
 
 - **Directory-only input** (above) — a single file path silently produces nothing.
-- **Constant derivations.** On 0.5.3, `value: 0` gets an identity `populated_from`
-  injected, producing a spurious "source slot not found" error per constant. The
-  trans-spec uses `expr: "0"` instead; the output is identical. Tracked as
-  [linkml-map#326](https://github.com/linkml/linkml-map/issues/326).
-- **Trailing document separator.** `map-data` ends its YAML stream with a trailing
-  `---`, so `linkml-validate` on YAML output reports one spurious
-  `None is not of type 'object'`. CSV output is unaffected.
+
+Two constraints from earlier versions of this page are fixed in linkml-map 0.6: constant
+`value:` derivations no longer report a spurious error
+([linkml-map#326](https://github.com/linkml/linkml-map/issues/326)), and YAML output no
+longer ends with an empty document that `linkml-validate` rejects
+([linkml-map#400](https://github.com/linkml/linkml-map/issues/400)). The trans-spec now
+uses `value: 0` for the unmapped concept ids.
 
 ## Generating the inputs
 

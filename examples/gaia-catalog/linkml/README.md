@@ -85,11 +85,8 @@ than inferences: string→number casts on `minValue`/`maxValue` (the catalog
 stores `"83"`, EnVar types it numeric), and reducing the bbox ring to four
 bounds (the catalog's ring is axis-aligned and already labelled bbox).
 
-One further exception is a *selection* rather than a normalization: the catalog
-states a CRS five times, under names that do not say which is the storage CRS
-and which the analytic one (finding 7), so the transform picks `dct:conformsTo`.
-Recorded here because it is a judgement call, and the rule above is otherwise
-meant to leave no room for one.
+The catalog states the storage CRS three times (finding 7). The transform reads
+`dct:conformsTo`; the other two storage statements agree with it.
 
 ## Files
 
@@ -163,8 +160,8 @@ population-weighted. That is `exposure_model_type` and `exposure_model_inputs`
 `temporal_aggregation_method` ("average annual concentration", also prose),
 and fixable on the catalog side in a way the two blocks above are not.
 
-**Implication for EnVar:** this is the producer-stage / linkage-stage split
-already agreed for the model — linkage-stage fields non-required so a
+**Implication for EnVar:** this is the case for a producer-stage /
+linkage-stage split in the model — linkage-stage fields non-required so a
 producer-only sidecar validates — reached here from the catalog side. The
 catalog can supply the producer layer, partly in prose; the linkage layer has to
 be emitted by the extraction tool at run time.
@@ -174,7 +171,14 @@ required and typed float on a vector polygon dataset, and
 `day_boundary_convention` is required on annual data. Neither has a
 `missing_reason` companion, while `extraction_buffer_m` and
 `population_weighting_source` do. Filed as
-[linkml-microschemas-envar#42](https://github.com/monarch-initiative/linkml-microschemas-envar/issues/42).
+[linkml-microschemas-envar#42](https://github.com/monarch-initiative/linkml-microschemas-envar/issues/42),
+and since resolved in the model
+([#52](https://github.com/monarch-initiative/linkml-microschemas-envar/pull/52)):
+the source geometry is now a `native_geometry` object, the resolution in metres
+is required only for a regular grid, and `day_boundary_convention` has a
+`not_applicable` value. The figures on this page are measured against the
+pinned commit, which predates that change (see
+[Status and limits](#status-and-limits)).
 
 ### 2. The year is in the catalog, just not in the JSON-LD
 
@@ -187,8 +191,8 @@ per-variable `attributes` strings in the ETL and DCAT files end in a distinct
 Gaia concept id per year — `gaia-407` for 1998 through `gaia-425` for 2016 —
 and that id appears nowhere in the JSON-LD. The WG's metadata template puts the
 source concept in `propertyID` and the Gaia concept in `alternateName`; this
-entry has no `alternateName` anywhere. The discriminator exists in the profile;
-the deployed entry does not emit it.
+entry has no `alternateName` anywhere. The discriminator exists in the WG's
+template; the deployed entry does not emit it.
 
 No field states that the table is wide, so `data_layout.table_orientation` is
 unfillable even though the entry plainly is wide.
@@ -221,8 +225,8 @@ in the presence of data.
 
 The JSON-LD `version` (`"2026-08-23"`) and DCAT `gdsc:version`
 (`"2026-08-23T15:55:26Z"`) are both timestamps of the catalog record. The
-dataset version — `v1` — appears only inside title strings, never as a field of
-its own. So `source_dataset_version`, a required EnVar slot, has no reliable
+dataset version — `v1` — appears only embedded in longer strings (titles,
+descriptions, the download URL and file names), never as a field of its own. So `source_dataset_version`, a required EnVar slot, has no reliable
 source despite the catalog appearing to carry two version fields.
 
 ### 5. The three files overlap heavily, and JSON-LD is not a superset
@@ -245,7 +249,7 @@ The format enum covers raster and array formats but no vector formats, so any
 vector entry in the catalog will fail the same way. This one is a fix for the
 micro-schema, not for Gaia.
 
-### 7. The CRS is stated five times, under names that do not say what each one is
+### 7. The CRS is stated five times, and only the DCAT file labels storage vs analytic
 
 | where | value |
 |---|---|
@@ -255,22 +259,29 @@ micro-schema, not for Gaia.
 | `meta_etl_*` → `epsg` | `EPSG:4326` |
 | `meta_etl_*` → `local_epsg` | `EPSG:3857` |
 
-These do not disagree. `gdsc:analyticConformsTo` says what the 3857 values are:
-the analytic projection, against 4326 as the storage CRS. But that is two
-things under five names, and only one of them says which is which. The
-transform takes `dct:conformsTo` as the storage CRS — a judgement call a
-consumer should not have to make.
+These do not disagree. In DCAT, `dct:conformsTo` and `gdsc:analyticConformsTo`
+sit side by side and say which is which: 4326 is the storage CRS, 3857 the
+analytic projection. All three storage statements give 4326, so the transform
+reads `dct:conformsTo` and any of the three would give the same value.
+
+The gap is narrower: ETL `epsg` / `local_epsg` and the JSON-LD property do not
+label storage vs analytic. A consumer reading only those files sees two
+different EPSG codes, or one, with nothing to say what each is for.
 
 The bbox is the control case: it is stated three times (JSON-LD
 `spatialCoverage[].geo.polygon`, `dcat:bbox`, ETL `extent`), and all three give
 the same coordinates.
 
-Redundant metadata that mostly agrees is worse than a single field: it reads as
-corroboration while quietly carrying a disagreement — or, as here, an
-unlabelled distinction that looks like one.
+Redundant metadata is only as good as its labels: where the names say what each
+statement is, as in DCAT, it corroborates; where they do not, an unlabelled
+distinction looks like a disagreement.
 
 ## Status and limits
 
+- The figures are measured against the `linkml-microschemas-envar` commit pinned
+  in `uv.lock`. The model has changed substantially since, including fixes for
+  findings 1 (#42) and 6 (vector formats). Re-measuring against the current
+  model is a follow-up.
 - One catalog entry (`global_pm25_concentration_1998_2016`), chosen because it
   is the running example in the D2.2 audit document. The coverage numbers are
   from this entry; they are indicative, not a catalog-wide measurement. A sweep

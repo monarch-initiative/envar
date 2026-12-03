@@ -14,6 +14,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -28,7 +29,8 @@ KINDS = ("dcat", "etl", "json-ld")
 
 
 def load(kind: str) -> dict:
-    return json.loads(next(FIXTURES.glob(f"meta_{kind}_*.json")).read_text())
+    (path,) = FIXTURES.glob(f"meta_{kind}_*.json")
+    return json.loads(path.read_text())
 
 
 @pytest.fixture(scope="session")
@@ -60,31 +62,43 @@ def avpmu_attributes(meta) -> list[str]:
     return [a for a in meta["etl"]["attributes"] if a.startswith("avpmu_")]
 
 
-@pytest.fixture(scope="session")
-def pipeline(tmp_path_factory) -> dict:
-    """Run the README's three steps once; return the records and tool output."""
-    work = tmp_path_factory.mktemp("pipeline")
+def run(*cmd: str, check: bool = True) -> subprocess.CompletedProcess:
+    proc = subprocess.run(cmd, cwd=HERE, capture_output=True, text=True, timeout=300)
+    if check and proc.returncode:
+        pytest.fail(f"{' '.join(cmd)} exited {proc.returncode}\n{proc.stdout}\n{proc.stderr}")
+    return proc
+
+
+def transform(fixtures: Path, work: Path) -> Path:
+    """Run the README's steps 1 and 2 on a fixtures directory; return the records file."""
     rows = work / "rows.json"
     indir = work / "indir"
     records = work / "envar_records.yaml"
     indir.mkdir()
-    schema = str(schema_path())
-
-    def run(*cmd: str) -> subprocess.CompletedProcess:
-        return subprocess.run(cmd, cwd=HERE, capture_output=True, text=True)
-
-    run("python", "prepare_gaia.py", str(FIXTURES), "--out", str(rows)).check_returncode()
+    run(sys.executable, "prepare_gaia.py", str(fixtures), "--out", str(rows))
     shutil.copy(rows, indir / "GaiaVariableRow.json")
     run(
         "linkml-map", "map-data", "-T", "gaia_to_envar_record.transform.yaml",
-        "-s", "gaia_catalog.source.yaml", "--target-schema", schema,
+        "-s", "gaia_catalog.source.yaml", "--target-schema", str(schema_path()),
         "-o", str(records), str(indir),
-    ).check_returncode()
-    validate = run("linkml-validate", "-s", schema, "-C", "EnvironmentalExposureRecord", str(records))
-    coverage = run("python", "coverage_report.py", str(records))
-    coverage.check_returncode()
+    )
+    return records
+
+
+def read_records(path: Path) -> list[dict]:
+    return [d for d in yaml.safe_load_all(path.read_text()) if d]
+
+
+@pytest.fixture(scope="session")
+def pipeline(tmp_path_factory) -> dict:
+    """Run the README's three steps once; return the records and tool output."""
+    records = transform(FIXTURES, tmp_path_factory.mktemp("pipeline"))
+    schema = str(schema_path())
+    # The output is expected not to validate, so a non-zero exit is not a failure here.
+    validate = run("linkml-validate", "-s", schema, "-C", "EnvironmentalExposureRecord", str(records), check=False)
+    coverage = run(sys.executable, "coverage_report.py", str(records))
     return {
-        "records": [d for d in yaml.safe_load_all(records.read_text()) if d],
+        "records": read_records(records),
         "errors": [ln for ln in (validate.stdout + validate.stderr).splitlines() if ln.startswith("[ERROR]")],
         "coverage": coverage.stdout,
     }
@@ -117,7 +131,8 @@ def test_result_block_table(pipeline):
 
 
 def test_result_sixteen_required_gaps(pipeline):
-    gaps = pipeline["coverage"].split("cannot supply: ")[1]
+    _, marker, gaps = pipeline["coverage"].partition("cannot supply: ")
+    assert marker, "coverage report has no 'cannot supply' line"
     assert gaps.startswith("16")
     assert re.search(r"^\s+subject$", gaps, re.M)
 
@@ -243,19 +258,23 @@ def test_f4_versions_are_timestamps(meta, sv):
     assert sv.induced_slot("source_dataset_version", "SourceDataset").required
 
 
-def test_f4_v1_only_inside_titles(meta):
-    def values(node):
+def test_f4_v1_only_embedded_in_longer_strings(meta):
+    def fields(node, key=""):
         if isinstance(node, dict):
-            for v in node.values():
-                yield from values(v)
+            for k, v in node.items():
+                yield from fields(v, k)
         elif isinstance(node, list):
             for v in node:
-                yield from values(v)
+                yield from fields(v, key)
         else:
-            yield str(node)
+            yield key, str(node)
 
-    hits = [v for doc in meta.values() for v in values(doc) if re.search(r"\bv1\b", v)]
-    assert hits and all(len(v) > len("v1") for v in hits)
+    hits = [(k, v) for doc in meta.values() for k, v in fields(doc) if re.search(r"\bv1\b", v)]
+    assert all(v != "v1" for _, v in hits)
+    assert {k for k, _ in hits} == {
+        "dct:title", "name", "description",              # titles and descriptions
+        "dcat:downloadURL", "source", "file", "prov:action",  # the URL, file names, the ETL script
+    }
 
 
 # ── Finding 5 ─────────────────────────────────────────────────────────────
@@ -300,6 +319,16 @@ def test_f7_bbox_agrees_three_times(meta):
     assert coords(polygon) == coords(meta["dcat"]["dcat:bbox"]) == coords(meta["etl"]["extent"])
 
 
-def test_f7_transform_takes_conforms_to(pipeline):
-    for record in pipeline["records"]:
-        assert "EPSG:4326" in json.dumps(record["spatial_reference"])
+def test_f7_transform_takes_conforms_to(pipeline, tmp_path):
+    """Change only `dct:conformsTo` in a copy of the fixtures; the record's CRS must follow."""
+    assert {r["spatial_reference"]["crs"] for r in pipeline["records"]} == {"EPSG:4326"}
+
+    fixtures = tmp_path / "fixtures"
+    shutil.copytree(FIXTURES, fixtures)
+    (dcat_path,) = fixtures.glob("meta_dcat_*.json")
+    dcat = json.loads(dcat_path.read_text())
+    dcat["dct:conformsTo"] = "EPSG:9999"
+    dcat_path.write_text(json.dumps(dcat))
+
+    records = read_records(transform(fixtures, tmp_path))
+    assert {r["spatial_reference"]["crs"] for r in records} == {"EPSG:9999"}

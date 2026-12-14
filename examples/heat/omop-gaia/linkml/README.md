@@ -1,8 +1,13 @@
 # Daymet → OMOP ExternalExposure (linkml-map) — D6.1 back-half
 
-The real EnVar ETL step (EnVar-Tracker #42): a declarative linkml-map trans-spec
+The real EnVar ETL step: a declarative linkml-map trans-spec
 that turns the per-(person × day) Daymet value table into OHDSI GIS
 `ExternalExposure` rows, replacing the imperative logic in `../run.py`.
+
+Published documentation for this pipeline — usage, full input/output specs, and
+limitations — is on the EnVar site:
+<https://monarch-initiative.github.io/EnVar/pipeline/etl/>. This README is the
+implementation-level detail behind it.
 
 Unlike the throwaway front-half spike (patients JSON → tool input), this
 consumes the **published** target schema
@@ -34,8 +39,11 @@ published schema unmodified.
 
 ```bash
 cd examples/heat/omop-gaia/linkml
-TARGET=<path>/linkml_ohdsi_gis_extension_envar.yaml   # from #27's repo, unmodified
-LM=linkml-map            # released 0.5.3 is sufficient
+# published target schema, unmodified, pinned to a commit (the repo has no releases yet)
+mkdir -p inputs
+TARGET=inputs/linkml_ohdsi_gis_extension_envar.yaml
+curl -sfL -o "$TARGET" https://raw.githubusercontent.com/monarch-initiative/linkml-ohdsi-gis-extension-envar/f09915cb8b76a16e977209db0142a67dc5f3c5a5/src/linkml_ohdsi_gis_extension_envar/schema/linkml_ohdsi_gis_extension_envar.yaml
+LM=linkml-map            # released 0.6.1 is sufficient
 
 # 1. denormalize the sidecar onto the value rows, and build the Location table + lookup
 uv run --script prepare_omop.py \
@@ -75,7 +83,7 @@ Headline check — person 91204 on 2022-07-19 = 43.93 °C.
 - **Surrogate `external_exposure_id`** is a deterministic demo value; real
   assignment is a loader concern.
 - **Sidecar shape:** the emitted sidecar is still the CONTRACT.md shape, not
-  Nico's `EnvironmentalExposureRecord` — reconciliation pending.
+  the EnVar micro-schema `EnvironmentalExposureRecord` — reconciliation pending.
 - **`Location` / `Person`:** `prepare_locations.py` hand-rolls the Location
   table; the target schema now defines `Location` and `Person` classes, so this
   should derive from the model rather than alongside it.
